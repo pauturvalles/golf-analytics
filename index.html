@@ -1060,7 +1060,7 @@
 <div class="wrap">
 
   <div class="top-bar">
-    <p class="eyebrow">Registro de rondas · <span id="eyebrowCount">39 rondas</span> · Feb 2025 – Sep 2026</p>
+    <p class="eyebrow">Registro de rondas · <span id="eyebrowCount">39 rondas</span> · <span id="eyebrowRange">Feb 2025 – Sep 2026</span></p>
     <button class="theme-toggle" id="themeToggle" type="button" data-active="light" aria-pressed="false" aria-label="Cambiar a modo oscuro" title="Cambiar a modo oscuro">
       <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.4M12 19.6V22M4.2 4.2l1.7 1.7M18.1 18.1l1.7 1.7M2 12h2.4M19.6 12H22M4.2 19.8l1.7-1.7M18.1 5.9l1.7-1.7"/></svg>
       <span class="theme-toggle-track"><span class="theme-toggle-thumb"></span></span>
@@ -2158,6 +2158,33 @@ function fmtArrowDelta(v, d=0){
 // real -- p.ej. Gross/Net en la lista de Campos, a petición de Pau, con el
 // mismo nivel de detalle que ya usan ahí Stableford y Nivel jugado.
 function fmtToPar(v, d=0){ if (v===null||v===undefined||Number.isNaN(v)) return '—'; if (v===0) return 'E'; const s = d===0 ? Math.round(v) : v.toFixed(d); return (v>0?'+':'')+s; }
+// ------------------------------------------------------------
+// Escala de color ÚNICA para todo valor con signo / comparativo
+// (SG, Trend, Vs Expected, Vs Historical, diferencias entre ventanas...).
+// Verde = mejor, rojo = peor, gris (--muted) = dentro de la banda neutra
+// alrededor de 0. `higherIsBetter` fija la polaridad (false para Vs Expected,
+// Vs Historical, Trend de hoyos, donde un número mayor es peor).
+// Bandas (|v| menor que la banda = gris): 'shot' 0.02 (SG de un golpe o
+// SG/golpe), 'std' 0.05 (SG por ronda/campo y diferencias), 'hole' 0.15
+// (a escala de un hoyo: Vs Expected, Vs Historical, Trend), o un número;
+// 0 = solo el cero exacto es gris. Los conteos crudos (Gross, Net,
+// Stableford, Putts, to-par) NO se colorean.
+// ------------------------------------------------------------
+const SIGN_BAND = {shot:0.02, std:0.05, hole:0.15};
+function signColor(v, higherIsBetter=true, band='std'){
+  if (v===null || v===undefined || Number.isNaN(v)) return 'var(--ink-2)';
+  const b = typeof band==='number' ? band : (SIGN_BAND[band] ?? 0.05);
+  const g = higherIsBetter ? v : -v;
+  if (g === 0 || Math.abs(v) < b) return 'var(--muted)';
+  return g > 0 ? 'var(--good)' : 'var(--critical)';
+}
+function signStyle(v, higherIsBetter=true, band='std'){ return `color:${signColor(v, higherIsBetter, band)}`; }
+// Chip "punto + número" de Vs Expected / Vs Historical (punto y texto, mismo color).
+function vsChipHtml(v){
+  if (v===null || v===undefined || Number.isNaN(v)) return '—';
+  const c = signColor(v, false, 'hole');
+  return `<span class="net-chip" style="color:${c}"><span class="net-dot" style="background:${c}"></span>${fmtSigned(v)}</span>`;
+}
 // Compact date for narrow columns (e.g. shot-row): "2025-07-28" -> "28/07/25".
 // Kept atomic on purpose -- unlike the ISO hyphen, "/" isn't a spot browsers
 // hyphenate/soft-break at, so it stays on one line and only the whitespace
@@ -3494,8 +3521,8 @@ function renderSgSection(rounds, holes, shots){
       if (cmp.kind === 'overlap') badge = `<span class="sig-badge no" title="Las dos ventanas móviles comparten rondas, así que no son muestras independientes y aquí no se puede calcular un p-valor válido.">○ N/D (ventanas solapadas)</span>`;
       else if (cmp.p === null) badge = `<span class="sig-badge no">○ muestra insuficiente</span>`;
       else badge = `<span class="sig-badge ${cmp.sig?'yes':'no'}">${cmp.sig?'● significativo':'○ dentro del ruido'}</span>`;
-      tr.innerHTML = `<td>${label}</td><td class="num">${fmtSigned(cmp.meanA)}</td><td class="num">${fmtSigned(cmp.meanB)}</td>
-        <td class="num" style="color:${diff>0?'var(--good)':'var(--critical)'}">${fmtSigned(diff)}</td>
+      tr.innerHTML = `<td>${label}</td><td class="num" style="${signStyle(cmp.meanA)}">${fmtSigned(cmp.meanA)}</td><td class="num" style="${signStyle(cmp.meanB)}">${fmtSigned(cmp.meanB)}</td>
+        <td class="num" style="${signStyle(diff)}">${fmtSigned(diff)}</td>
         <td>${badge}</td>`;
     }
     tbody.appendChild(tr);
@@ -3748,12 +3775,12 @@ function renderLastRoundDeltas(rounds, byRoundSg, byRoundExtra){
   const prevDetailHtml = prevRoundDetailRows(deltas.prevRound);
   const tile = (d, tileIdx) => {
     const hasDelta = d.deltaRaw !== null;
-    const bigColor = hasDelta ? (d.deltaGood>=0 ? 'var(--good)' : 'var(--critical)') : 'var(--ink-2)';
+    const bigColor = hasDelta ? signColor(d.deltaGood, true, 0) : 'var(--ink-2)';
     const bigArrow = hasDelta ? (d.deltaGood>=0?'▲':'▼') : '';
     const bigText = hasDelta ? fmtLastRoundDelta(d.unit, d.deltaRaw) : '—';
     const countSuffix = (d.count!==null && d.count!==undefined) ? ` (${d.count} golpe${d.count===1?'':'s'})` : '';
     const hasPrevDelta = d.deltaVsPrevRaw !== null;
-    const smallColor = hasPrevDelta ? (d.deltaVsPrevGood>=0 ? 'var(--good)' : 'var(--critical)') : 'var(--ink-2)';
+    const smallColor = hasPrevDelta ? signColor(d.deltaVsPrevGood, true, 0) : 'var(--ink-2)';
     const smallArrow = hasPrevDelta ? (d.deltaVsPrevGood>=0?'▲':'▼') : '';
     return `
     <div class="lrs-kpi-tile" data-tile="${tileIdx}">
@@ -4281,7 +4308,7 @@ function openBreakdownDrilldown(groupLabel, shots, drilldown){
   document.getElementById('drilldownNote').textContent = `${sorted.length} golpe${sorted.length===1?'':'s'}, ordenados de peor a menos malo (SG).`;
   document.getElementById('drilldownBody').innerHTML = sorted.length
     ? sorted.map(s => `<tr><td>${roundLabel[s.r]||'—'}</td><td class="num">${s.h}</td><td class="num">${s.sn}</td><td>${drilldown.get(s)}</td>
-        <td class="num" style="color:var(--critical)">${fmtSigned(s.sg||0,2)}</td></tr>`).join('')
+        <td class="num" style="${signStyle(s.sg||0,true,'shot')}">${fmtSigned(s.sg||0,2)}</td></tr>`).join('')
     : '<tr class="empty-row"><td colspan="5">Sin datos.</td></tr>';
   const overlay = document.getElementById('drilldownOverlay');
   overlay.classList.add('open');
@@ -4652,13 +4679,7 @@ function computeHoleExpectedAgg(holes, includeIdxSet){
 // Same signed-severity scale used for both "Vs Expected" (positive = worse
 // than expected) and, previously, net-vs-par -- both are "strokes over/under
 // a reference" on a comparable scale.
-function severityColor(v){
-  if (v >= 0.85) return 'var(--critical)';
-  if (v >= 0.5) return 'var(--serious)';
-  if (v >= 0.15) return 'var(--warning)';
-  if (v > -0.15) return 'var(--muted)';
-  return 'var(--good)';
-}
+function severityColor(v){ return signColor(v, false, 'hole'); }
 
 // ============================================================
 // Column-visibility toggle for wide tables
@@ -4861,11 +4882,11 @@ function renderHoleTable(tbodyId, rows){
     cell(r.avgScore.toFixed(2), 'num');
     cell(r.expected===null?'—':r.expected.toFixed(2), 'num');
     const vsTd = document.createElement('td'); vsTd.className='num';
-    vsTd.innerHTML = r.vsExpected===null ? '—' : `<span class="net-chip"><span class="net-dot" style="background:${severityColor(r.vsExpected)}"></span>${fmtSigned(r.vsExpected)}</span>`;
+    vsTd.innerHTML = vsChipHtml(r.vsExpected);
     tr.appendChild(vsTd);
     cell(r.recentAvg.toFixed(2), 'num');
     const trendTd = document.createElement('td'); trendTd.className='num';
-    trendTd.innerHTML = `<span style="color:${r.trend<=-0.15?'var(--good)':(r.trend>=0.15?'var(--critical)':'var(--muted)')}">${fmtSigned(r.trend)}</span>`;
+    trendTd.innerHTML = `<span style="${signStyle(r.trend,false,'hole')}">${fmtSigned(r.trend)}</span>`;
     tr.appendChild(trendTd);
     cell(Math.round(r.doubleCount/r.times*100)+'%', 'num');
     cell(Math.round(r.penRate)+'%', 'num');
@@ -5043,7 +5064,7 @@ function renderClubBestShots(rounds, holes, shots){
       <span class="shot-lie">${row.lieLabel||'—'}</span>
       <span class="shot-dist">${distTxt}</span>
       <span class="shot-dist">${fmtRemaining(s.rem)}</span>
-      <span class="shot-sg" style="color:${s.sg>=0?'var(--good)':'var(--critical)'}">${fmtSigned(s.sg,2)}</span>
+      <span class="shot-sg" style="${signStyle(s.sg,true,'shot')}">${fmtSigned(s.sg,2)}</span>
     </div>`;
   };
   const lieTxt = clubBestShotsLie === 'all' ? '' : ` en lie ${CLUB_LIE_LABEL[clubBestShotsLie]||clubBestShotsLie}`;
@@ -5426,10 +5447,10 @@ function renderClubPerfTable(tbodyId, rows, opts){
     tr.innerHTML = `
       <td>${r.club}</td>
       <td class="num">${r.n}${clubPerfSampleBadge(r.n)}</td>
-      <td class="num" style="color:${r.sgPerShot>=0?'var(--good)':'var(--critical)'}">${fmtSigned(r.sgPerShot,3)}</td>
+      <td class="num" style="${signStyle(r.sgPerShot,true,'shot')}">${fmtSigned(r.sgPerShot,3)}</td>
       <td class="num">${r.reliability===null?'—':Math.round(r.reliability)+'%'}</td>
       <td class="num">${r.successPct===null?'—':Math.round(r.successPct)+'%'}</td>
-      <td class="num">${fmtSigned(r.medianSg,3)}</td>`;
+      <td class="num" style="${signStyle(r.medianSg,true,'shot')}">${fmtSigned(r.medianSg,3)}</td>`;
     tbody.appendChild(tr);
   });
 }
@@ -7282,10 +7303,11 @@ function renderKpiSummaryTable(rounds, holesAll, shotsAll){
     // igual que el resto de tablas del dashboard (Vs Expected/Vs Histórico,
     // tabla de comparación de rondas), que ya pintan el propio texto en vez
     // de un punto aparte.
-    const deltaColor = (row.deltaGoodSigned===null || row.deltaGoodSigned===0) ? 'var(--muted)' : (row.deltaGoodSigned>0 ? 'var(--good)' : 'var(--critical)');
+    const deltaColor = row.deltaGoodSigned===null ? 'var(--muted)' : signColor(row.deltaGoodSigned, true, 0);
+    const valStyle = v => row.def.unit==='sgSigned' ? ` style="${signStyle(v,true,'std')}"` : '';
     tr.innerHTML = `<td>${row.def.label}</td>`+
-      `<td class="num">${kpiFmtValue(row.def, row.lastVal)}</td>`+
-      `<td class="num">${kpiFmtValue(row.def, row.prevVal)}</td>`+
+      `<td class="num"${valStyle(row.lastVal)}>${kpiFmtValue(row.def, row.lastVal)}</td>`+
+      `<td class="num"${valStyle(row.prevVal)}>${kpiFmtValue(row.def, row.prevVal)}</td>`+
       `<td class="num" style="color:${deltaColor}">${kpiFmtDelta(row.def, row.delta)}</td>`;
     tbody.appendChild(tr);
   });
@@ -7534,7 +7556,7 @@ function renderRoundsListTable(rounds){
     tr.innerHTML = `<td class="date-cell">${tournBadge}${fmtDateShort(r.d)}</td><td>${courseLabel}</td><td class="num">${r.nh}</td><td class="num">${par??'—'}</td>
       <td class="num">${r.hcp}</td><td class="num">${fmtToPar(grToPar)}</td><td class="num">${fmtToPar(netToPar)}</td><td class="num">${r.stb}</td>
       <td class="num">${r.nh ? (r.stb/r.nh).toFixed(2) : '—'}</td>
-      <td class="num" style="color:${r.sg_total>=0?'var(--good)':'var(--critical)'}">${fmtSigned(r.sg_total,2)}</td>
+      <td class="num" style="${signStyle(r.sg_total)}">${fmtSigned(r.sg_total,2)}</td>
       <td class="num">${diff===null?'—':diff.toFixed(1)}</td>
       <td>${issuesTxt}</td>`;
     const select = () => { selectedRoundIdx = r.idx; render(); };
@@ -7579,7 +7601,7 @@ function renderRoundSgBars(byRoundSg, selectedIdx){
   container.innerHTML = SG_SERIES.map(s => {
     const v = cat[s.key] || 0;
     const pct = Math.min(100, Math.abs(v)/maxAbs*100);
-    const color = v>=0 ? 'var(--good)' : 'var(--critical)';
+    const color = signColor(v);
     return `<div class="sgbar-row">
       <span class="sgbar-label">${s.label}</span>
       <div class="sgbar-track"><div class="sgbar-fill" style="width:${pct}%;background:${color}"></div></div>
@@ -7803,8 +7825,8 @@ function renderRoundComparisonTable(rounds, rRound, holesAll, shotsAll){
     const diffEquiv = metricDelta(m.unit, lastVal, equivMean);
     const diffGood = diff===null ? null : (m.higherIsBetter ? diff : -diff);
     const diffEquivGood = diffEquiv===null ? null : (m.higherIsBetter ? diffEquiv : -diffEquiv);
-    const fmtV = v => v===null||v===undefined||Number.isNaN(v) ? '—' : fmtLastRoundValue(m.unit, v);
-    const fmtD = (v,good) => (v===null||v===undefined) ? '—' : `<span style="color:${good>=0?'var(--good)':'var(--critical)'}">${fmtLastRoundDelta(m.unit,v)}</span>`;
+    const fmtV = v => v===null||v===undefined||Number.isNaN(v) ? '—' : (m.unit==='sg' ? `<span style="${signStyle(v)}">${fmtLastRoundValue(m.unit, v)}</span>` : fmtLastRoundValue(m.unit, v));
+    const fmtD = (v,good) => (v===null||v===undefined) ? '—' : `<span style="${signStyle(good,true,0)}">${fmtLastRoundDelta(m.unit,v)}</span>`;
     const lastValCount = m.countValue ? m.countValue(byRoundSg[rRound.idx], byRoundExtra[rRound.idx]) : null;
     const countSuffix = (lastValCount!==null && lastValCount!==undefined) ? ` (${lastValCount} golpe${lastValCount===1?'':'s'})` : '';
     const tr = document.createElement('tr');
@@ -7926,7 +7948,7 @@ function renderRoundTopShots(rShots){
       <span class="shot-club">${s.cl||'—'}</span>
       <span class="shot-lie">${CLUB_LIE_LABEL[s.lie]||s.lie||'—'}</span>
       <span class="shot-dist">${distTxt}</span>
-      <span class="shot-sg" style="color:${s.sg>=0?'var(--good)':'var(--critical)'}">${fmtSigned(s.sg,2)}</span>
+      <span class="shot-sg" style="${signStyle(s.sg,true,'shot')}">${fmtSigned(s.sg,2)}</span>
     </div>`;
   };
   const header = shotRowHeaderHtml('Hoyo');
@@ -7997,16 +8019,16 @@ function renderRoundHoleTable(rHoles, rShots){
     cell(h.g, 'num');
     cell(h.ns, 'num');
     cell(h.stb, 'num');
-    cell(row.sg===null?'—':fmtSigned(row.sg,2), 'num');
+    cell(row.sg===null?'—':fmtSigned(row.sg,2), 'num'); if (row.sg!==null) tr.lastChild.style.color = signColor(row.sg, true, 'hole');
     cell(h.fir===null||h.fir===undefined?'—':(h.fir?'Sí':'No'), 'num');
     cell(h.gir?'Sí':'No', 'num');
     cell(h.pu, 'num');
     cell((h.pen===1||h.lost===1)?'Sí':'No', 'num');
     const vsExpTd = document.createElement('td'); vsExpTd.className='num';
-    vsExpTd.innerHTML = row.vsExpected===null ? '—' : `<span class="net-chip"><span class="net-dot" style="background:${severityColor(row.vsExpected)}"></span>${fmtSigned(row.vsExpected)}</span>`;
+    vsExpTd.innerHTML = vsChipHtml(row.vsExpected);
     tr.appendChild(vsExpTd);
     const vsHistTd = document.createElement('td'); vsHistTd.className='num';
-    vsHistTd.innerHTML = row.vsHist===null ? '—' : `<span class="net-chip"><span class="net-dot" style="background:${severityColor(row.vsHist)}"></span>${fmtSigned(row.vsHist)}</span>`;
+    vsHistTd.innerHTML = vsChipHtml(row.vsHist);
     tr.appendChild(vsHistTd);
     tbody.appendChild(tr);
   });
@@ -8025,8 +8047,7 @@ function renderRoundHoleTable(rHoles, rShots){
 // bigger number is a worse round.
 function totalSignColor(v, higherIsBetter){
   if (v===null) return '';
-  const good = higherIsBetter ? v>=0 : v<=0;
-  return `color:${good ? 'var(--good)' : 'var(--critical)'}`;
+  return signStyle(v, higherIsBetter, 'std');
 }
 function sumNonNull(rows, get){
   const vals = rows.map(get).filter(v => v!==null && v!==undefined && !Number.isNaN(v));
@@ -8413,12 +8434,12 @@ function renderCoursesListTable(courses){
     // Trend's good/critical threshold mirrors the hoyos-table one (±0.15) but
     // with the sign flipped -- SG is "higher is better", so recentAvg >
     // overallAvg (positive trend) is the improving direction here.
-    const trendColor = c.sgTrend>=0.15 ? 'var(--good)' : (c.sgTrend<=-0.15 ? 'var(--critical)' : 'var(--muted)');
+    const trendColor = signColor(c.sgTrend, true, 'hole');
     tr.innerHTML = `<td>${c.label}${mixMark}</td><td class="num">${c.n}</td><td class="num">${c.par}</td>
       <td class="num">${fmtToPar(c.grossToPar,1)}</td><td class="num">${fmtToPar(c.netToPar,1)}</td><td class="num">${c.stbAvg.toFixed(1)}</td>
       <td class="num">${c.stbPerHole===null ? '—' : c.stbPerHole.toFixed(2)}</td>
-      <td class="num" style="color:${c.sgTotalAvg>=0?'var(--good)':'var(--critical)'}">${fmtSigned(c.sgTotalAvg,2)}</td>
-      <td class="num" style="color:${c.sgRecentAvg>=0?'var(--good)':'var(--critical)'}">${fmtSigned(c.sgRecentAvg,2)}</td>
+      <td class="num" style="${signStyle(c.sgTotalAvg)}">${fmtSigned(c.sgTotalAvg,2)}</td>
+      <td class="num" style="${signStyle(c.sgRecentAvg)}">${fmtSigned(c.sgRecentAvg,2)}</td>
       <td class="num"><span style="color:${trendColor}">${fmtSigned(c.sgTrend,2)}</span></td>
       <td class="num">${c.girPct===null?'—':Math.round(c.girPct)+'%'}</td>
       <td class="num">${c.nivelJugado===null?'—':c.nivelJugado.toFixed(1)}</td>`;
@@ -8457,7 +8478,7 @@ function renderCourseSgBars(stats){
   container.innerHTML = SG_SERIES.map(s => {
     const v = cat[s.key] || 0;
     const pct = Math.min(100, Math.abs(v)/maxAbs*100);
-    const color = v>=0 ? 'var(--good)' : 'var(--critical)';
+    const color = signColor(v);
     return `<div class="sgbar-row">
       <span class="sgbar-label">${s.label}</span>
       <div class="sgbar-track"><div class="sgbar-fill" style="width:${pct}%;background:${color}"></div></div>
@@ -8631,8 +8652,8 @@ function renderCourseComparisonTable(rc, allCourseStats){
     const otherMean = otherVals.length ? mean(otherVals) : null;
     const diff = metricDelta(m.unit, thisMean, otherMean);
     const diffGood = diff===null ? null : (m.higherIsBetter ? diff : -diff);
-    const fmtV = v => v===null||v===undefined||Number.isNaN(v) ? '—' : fmtLastRoundValue(m.unit, v);
-    const fmtD = (v,good) => (v===null||v===undefined) ? '—' : `<span style="color:${good>=0?'var(--good)':'var(--critical)'}">${fmtLastRoundDelta(m.unit,v)}</span>`;
+    const fmtV = v => v===null||v===undefined||Number.isNaN(v) ? '—' : (m.unit==='sg' ? `<span style="${signStyle(v)}">${fmtLastRoundValue(m.unit, v)}</span>` : fmtLastRoundValue(m.unit, v));
+    const fmtD = (v,good) => (v===null||v===undefined) ? '—' : `<span style="${signStyle(good,true,0)}">${fmtLastRoundDelta(m.unit,v)}</span>`;
     const tr = document.createElement('tr');
     tr.innerHTML = `<td>${m.label}</td><td class="num">${fmtV(thisMean)}</td><td class="num">${fmtV(otherMean)}</td><td class="num">${fmtD(diff,diffGood)}</td>`;
     tbody.appendChild(tr);
@@ -8685,7 +8706,7 @@ function renderCourseTopShots(courseHoles, courseShots){
       <span class="shot-lie">${CLUB_LIE_LABEL[s.lie]||s.lie||'—'}</span>
       <span class="shot-dist">${distTxt}</span>
       <span class="shot-dist">${fmtRemaining(s.rem)}</span>
-      <span class="shot-sg" style="color:${s.sg>=0?'var(--good)':'var(--critical)'}">${fmtSigned(s.sg,2)}</span>
+      <span class="shot-sg" style="${signStyle(s.sg,true,'shot')}">${fmtSigned(s.sg,2)}</span>
     </div>`;
   };
   const header = shotRowHeaderHtml('Fecha · Hoyo', true);
@@ -8774,13 +8795,13 @@ function renderCourseHoleTable(rows){
     cell(r.avgScore.toFixed(2), 'num');
     cell(r.netAvg===null?'—':r.netAvg.toFixed(2), 'num');
     cell(r.stbAvg===null?'—':r.stbAvg.toFixed(2), 'num');
-    cell(r.sgAvg===null?'—':fmtSigned(r.sgAvg,2), 'num');
+    cell(r.sgAvg===null?'—':fmtSigned(r.sgAvg,2), 'num'); if (r.sgAvg!==null) tr.lastChild.style.color = signColor(r.sgAvg, true, 'hole');
     cell(r.firPct===null?'—':Math.round(r.firPct)+'%', 'num');
     cell(Math.round(r.girPct)+'%', 'num');
     cell(r.avgPutts.toFixed(2), 'num');
     cell(Math.round(r.penRate)+'%', 'num');
     const vsTd = document.createElement('td'); vsTd.className='num';
-    vsTd.innerHTML = r.vsExpected===null ? '—' : `<span class="net-chip"><span class="net-dot" style="background:${severityColor(r.vsExpected)}"></span>${fmtSigned(r.vsExpected)}</span>`;
+    vsTd.innerHTML = vsChipHtml(r.vsExpected);
     tr.appendChild(vsTd);
     tbody.appendChild(tr);
   });
@@ -9313,6 +9334,13 @@ function render(){
 }
 
 document.getElementById('eyebrowCount').textContent = `${DATA.rounds.length} rondas`;
+(function(){
+  const MES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  const ds = DATA.rounds.map(r => r.d).filter(Boolean).sort();
+  if (!ds.length) return;
+  const f = d => `${MES[+d.slice(5,7)-1]} ${d.slice(0,4)}`;
+  document.getElementById('eyebrowRange').textContent = `${f(ds[0])} – ${f(ds[ds.length-1])}`;
+})();
 
 // Tab switching -- pure visibility toggle, every tab's data is recomputed on
 // every render() regardless of which one is visible (39 rounds' worth of
