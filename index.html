@@ -2179,11 +2179,10 @@ function signColor(v, higherIsBetter=true, band='std'){
   return g > 0 ? 'var(--good)' : 'var(--critical)';
 }
 function signStyle(v, higherIsBetter=true, band='std'){ return `color:${signColor(v, higherIsBetter, band)}`; }
-// Chip "punto + número" de Vs Expected / Vs Historical (punto y texto, mismo color).
+// Chip "punto + número" de Vs Expected / Vs Historical: número en la escala común (3 tonos), punto en la escala de gravedad (`severityColor`, 5 niveles).
 function vsChipHtml(v){
   if (v===null || v===undefined || Number.isNaN(v)) return '—';
-  const c = signColor(v, false, 'hole');
-  return `<span class="net-chip" style="color:${c}"><span class="net-dot" style="background:${c}"></span>${fmtSigned(v)}</span>`;
+  return `<span class="net-chip" style="color:${signColor(v, false, 'hole')}" title="Punto = gravedad: gris dentro de ±0,15; ámbar de +0,15; naranja de +0,5; rojo de +0,85; verde si es 0,15 o más mejor que lo esperado"><span class="net-dot" style="background:${severityColor(v)}"></span>${fmtSigned(v)}</span>`;
 }
 // Compact date for narrow columns (e.g. shot-row): "2025-07-28" -> "28/07/25".
 // Kept atomic on purpose -- unlike the ISO hyphen, "/" isn't a spot browsers
@@ -4679,7 +4678,17 @@ function computeHoleExpectedAgg(holes, includeIdxSet){
 // Same signed-severity scale used for both "Vs Expected" (positive = worse
 // than expected) and, previously, net-vs-par -- both are "strokes over/under
 // a reference" on a comparable scale.
-function severityColor(v){ return signColor(v, false, 'hole'); }
+// Punto de gravedad de Vs Expected / Vs Histórico (escala original, restaurada
+// el 8-dic-2026): añade la MAGNITUD del exceso sobre lo esperado, que el número
+// (verde/gris/rojo) no da. Solo tiene niveles de gravedad en el lado malo;
+// todo lo que mejora el esperado en 0,15 o más es verde.
+function severityColor(v){
+  if (v >= 0.85) return 'var(--critical)';
+  if (v >= 0.5) return 'var(--serious)';
+  if (v >= 0.15) return 'var(--warning)';
+  if (v > -0.15) return 'var(--muted)';
+  return 'var(--good)';
+}
 
 // ============================================================
 // Column-visibility toggle for wide tables
