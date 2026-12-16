@@ -677,6 +677,9 @@
   .legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 14px 0 4px; }
   .legend-item { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-2); }
   .legend-swatch { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .prox-club { cursor: pointer; user-select: none; }
+  .prox-club.off { opacity: 0.35; text-decoration: line-through; }
+  .prox-hollow { background: var(--surface) !important; border: 2px solid var(--muted); box-sizing: border-box; }
   .kpi-card .legend { margin: 0; gap: 16px; }
   .kpi-card .legend-item { font-size: 13.5px; }
   .kpi-card .legend-val { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; color: var(--ink); font-size: 14px; }
@@ -1380,6 +1383,46 @@
       </div>
       <div class="legend" id="threeputtCauseLegend"></div>
       <p class="section-note" id="threeputtCauseSummary" style="margin-top:14px"></p>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2><span class="tip-trigger" tabindex="0"><span>Proximidad por distancia</span><span class="info-dot">i</span><span class="info-tooltip">Cada punto es un golpe a green (approach y salidas de par 3): eje horizontal = distancia desde la que sale, eje vertical = dónde queda respecto a la bandera. Relleno = acaba en green; hueco = no acaba. El color es el palo, y la forma es la familia: c&iacute;rculo = driver, maderas e h&iacute;brido; cuadrado = hierros; rombo = wedges. &#9733; = golpes de la &uacute;ltima ronda (estrella rellena o hueca seg&uacute;n acabe o no en green).<br><br><b>Línea discontinua y banda:</b> mediana móvil (ventana de &plusmn;15 m, solo si hay al menos 6 golpes en la ventana) y rango entre p25 y p75. Incluye TODOS los intentos, también los que no llegan a green: si solo contaran los que llegan, los tramos largos parecerían mejores de lo que son.<br><br><b>Qué se excluye:</b> golpes que Shot Scope marca como posicionales, penalizaciones o bola perdida, y golpes de posición (la distancia de salida supera en m&aacute;s de un 10 % lo m&aacute;ximo que ese palo ha llegado nunca, as&iacute; que no era un intento de green). Las salidas de par 4/5 no entran. En las salidas de par 3 sin distancia a bandera de Shot Scope, la distancia de salida se estima como recorrido + restante. Los malos golpes no se excluyen de la base de datos por ser malos, pero por defecto se ocultan los de SG &le; &minus;1,0 (bot&oacute;n &laquo;Ocultar SG &le; &minus;1,0&raquo;; desact&iacute;valo para verlos y que cuenten en la mediana y la tabla).<br><br><b>Corto/largo:</b> alterna el eje vertical a la profundidad respecto a la bandera (negativo = corto, positivo = largo). La mediana ah&iacute; muestra si te quedas sistem&aacute;ticamente corto o largo.</span></span></h2>
+    </div>
+    <div class="card">
+      <div class="controls-row">
+        <div class="seg-control" id="proxWindowControl">
+          <button class="seg-btn" data-window="recent10">Últimas 10</button>
+          <button class="seg-btn" data-window="recent20">Últimas 20</button>
+          <button class="seg-btn active" data-window="all">Selección completa</button>
+        </div>
+        <div class="seg-control" id="proxModeControl">
+          <button class="seg-btn active" data-mode="rem">Distancia restante</button>
+          <button class="seg-btn" data-mode="depth">Corto / largo</button>
+        </div>
+        <div class="seg-control" id="proxCataToggleWrap">
+          <button class="seg-btn" id="proxCataToggle" type="button" data-active="true">Ocultar SG &le; &minus;1,0</button>
+        </div>
+        <div class="seg-control" id="proxLastRoundToggleWrap">
+          <button class="seg-btn" id="proxLastRoundToggle" type="button" data-active="true">&#9733; &Uacute;ltima ronda</button>
+        </div>
+        <span class="win-note" id="proxNote"></span>
+      </div>
+      <div class="chart-wrap" id="proxChartWrap">
+        <svg id="proxChart" viewBox="0 0 900 420" width="100%" style="overflow:visible;display:block"></svg>
+        <div class="chart-tooltip" id="proxTooltip"></div>
+      </div>
+      <div class="legend" id="proxLegend"></div>
+      <div class="table-scroll" style="margin-top:16px">
+      <table class="club-table">
+        <thead>
+          <tr><th>Distancia de salida</th><th class="num">Golpes</th><th class="num">Green hit %</th><th class="num">Mediana restante</th><th class="num">Corto / largo (mediana)</th></tr>
+        </thead>
+        <tbody id="proxBandBody"></tbody>
+      </table>
+      </div>
+      <p class="section-note" id="proxFootnote" style="margin-top:10px"></p>
     </div>
   </section>
 
@@ -9332,6 +9375,259 @@ function bindHcpTooltip(wrapId, tipId, anchorId){
 // ============================================================
 // Master render
 // ============================================================
+// ============================================================
+// Proximidad por distancia (pestaña Métricas detalladas, dic-2026, a
+// petición de Pau). Nube de puntos de TODOS los intentos de green (categoría
+// 'app' de classifyShot: approaches + salidas de par 3): eje X = distancia
+// de salida, eje Y = distancia restante a bandera (o profundidad con signo,
+// corto negativo / largo positivo). Relleno = acaba en green, hueco = no;
+// color = palo (clubColor). Línea discontinua = mediana móvil (ventana
+// +-PROX_SMOOTH_HALF m, mínimo PROX_MIN_N golpes, si no se corta la línea:
+// NO se interpola) y banda p25-p75.
+//
+// Decisiones (acordadas con Pau):
+// - Se pintan todos los intentos, no solo los que acaban en green: con solo
+//   los que llegan, los tramos largos salen mejor de lo que son (un golpe de
+//   200m que acaba en green es afortunado, y los que no llegan no se verían).
+// - Solo se excluyen los NO intentos: golpes que Shot Scope marca como
+//   posicionales/penalización/bola perdida, y golpes de posición (distancia
+//   de salida > PROX_REACH_RATIO x el máximo histórico del palo -- más
+//   estricto que CLUB_LAYUP_RATIO de los gráficos de dispersión). NO se
+//   excluyen los malos golpes por serlo (sesgaría hacia lo bueno); la
+//   mediana y la banda p25-p75 absorben los extremos y hay un interruptor
+//   para ocultar los de SG <= -1,0.
+// ============================================================
+let proxWindow = 'all';
+let proxYMode = 'rem'; // 'rem' | 'depth'
+let proxHideCata = true;   // por defecto se ocultan los golpes de SG <= -1,0 (decisión de Pau, 16-dic-2026)
+let proxShowLast = true;  // ★ Última ronda: sus golpes se pintan como estrellas
+const proxHiddenClubs = new Set();
+const PROX_X_MIN = 40, PROX_X_MAX = 200;  // por encima de 200 m (alcance de una madera) la muestra es residual
+const PROX_SMOOTH_HALF = 15, PROX_MIN_N = 6, PROX_STEP = 5;
+const PROX_REACH_RATIO = 1.10;
+// Color único por palo + forma por familia (círculo = driver, maderas e
+// híbrido; cuadrado = hierros; rombo = wedges): con 18 palos una paleta de 12
+// colores repetía tonos y varios rosas/lilas/azules no se distinguían. Los 18
+// colores salen de un reparto que maximiza la distancia en CIELAB y la
+// asignación a palos maximiza la separación DENTRO de cada familia (min dE
+// 40-45 entre palos de la misma forma). Es una paleta propia de esta gráfica:
+// no cambia los colores de la dispersión de salidas (clubColor).
+const PROX_CLUB_STYLE = {
+  'Driver':{color:'#914930',shape:'circle'}, '3 Wood':{color:'#E82CA9',shape:'circle'}, '4 Wood':{color:'#7A2CE8',shape:'circle'},
+  '5 Wood':{color:'#80A022',shape:'circle'}, '7 Wood':{color:'#3D70D6',shape:'circle'}, '22° Hybrid':{color:'#D31717',shape:'circle'},
+  '4 Iron':{color:'#2CA9E8',shape:'square'}, '5 Iron':{color:'#13AE13',shape:'square'}, '6 Iron':{color:'#893BB0',shape:'square'},
+  '7 Iron':{color:'#C29B29',shape:'square'}, '8 Iron':{color:'#309151',shape:'square'}, '9 Iron':{color:'#D63D64',shape:'square'},
+  'Pitching Wedge':{color:'#E82CE8',shape:'diamond'}, '49° Wedge':{color:'#B03B7F',shape:'diamond'}, '50° Wedge':{color:'#917130',shape:'diamond'},
+  '53° Wedge':{color:'#3D4AD6',shape:'diamond'}, '55° Wedge':{color:'#E87A2C',shape:'diamond'}, '60° Wedge':{color:'#13AEAE',shape:'diamond'},
+};
+function proxStyle(club){ return PROX_CLUB_STYLE[club] || {color:'var(--muted)', shape:'circle'}; }
+function proxStarPts(cx, cy, R, r){
+  const pts = [];
+  for (let i = 0; i < 10; i++) { const a = -Math.PI/2 + i*Math.PI/5, rad = i%2 ? r : R; pts.push(`${(cx+rad*Math.cos(a)).toFixed(1)},${(cy+rad*Math.sin(a)).toFixed(1)}`); }
+  return pts.join(' ');
+}
+// Marcador SVG (elemento) de un golpe: forma de la familia, o estrella si es de la última ronda.
+function proxMarker(shape, cx, cy, color, filled, star, opacity){
+  const common = {fill: filled ? color : 'var(--surface)', stroke: filled ? 'var(--surface)' : color, 'stroke-width': filled ? 1 : 2, opacity};
+  if (star) return svgEl('polygon', {points: proxStarPts(cx, cy, 10.5, 4.5), 'stroke-linejoin':'round', ...common});
+  if (shape === 'square') return svgEl('rect', {x:cx-4.6, y:cy-4.6, width:9.2, height:9.2, rx:1.5, ...common});
+  if (shape === 'diamond') return svgEl('polygon', {points:`${cx},${cy-6.6} ${cx+6.6},${cy} ${cx},${cy+6.6} ${cx-6.6},${cy}`, 'stroke-linejoin':'round', ...common});
+  return svgEl('circle', {cx, cy, r:5, ...common});
+}
+// Misma figura como cadena SVG para la leyenda.
+function proxShapeSvgStr(shape, color, filled, star){
+  const fill = filled ? color : 'var(--surface)', stroke = filled ? 'none' : color, sw = filled ? 0 : 2;
+  const a = `fill="${fill}" stroke="${stroke}" stroke-width="${sw}"`;
+  let inner;
+  if (star) inner = `<polygon points="${proxStarPts(8,8.6,8,3.4)}" ${a} stroke-linejoin="round"/>`;
+  else if (shape === 'square') inner = `<rect x="2.5" y="2.5" width="11" height="11" rx="1.5" ${a}/>`;
+  else if (shape === 'diamond') inner = `<polygon points="8,1.5 14.5,8 8,14.5 1.5,8" ${a} stroke-linejoin="round"/>`;
+  else inner = `<circle cx="8" cy="8" r="5.5" ${a}/>`;
+  return `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="flex:none">${inner}</svg>`;
+}
+const PROX_BANDS = [[46,80],[80,110],[110,140],[140,170],[170,200]];
+function computeProximityPoints(rounds, holes, shots){
+  const effRounds = windowRounds(rounds, proxWindow);
+  const idxSet = new Set(effRounds.map(r=>r.idx));
+  const effHoles = holes.filter(h => idxSet.has(h.r));
+  const effShots = shots.filter(s => idxSet.has(s.r));
+  const parMap = {}; effHoles.forEach(h => parMap[h.r+'|'+h.h] = h.p);
+  const holeMap = {}; effHoles.forEach(h => holeMap[h.r+'|'+h.h] = h);
+  const startMap = computeStartDistMap(effShots);
+  const nextMap = computeNextLieMap(effShots);
+  const bounds = computeClubDistanceBounds();
+  const points = [];
+  const excl = {flag:0, layup:0, range:0};
+  effShots.forEach(s => {
+    if (!s.cl || s.et !== 'shot') return;
+    const par = parMap[s.r+'|'+s.h];
+    if (par === undefined) return;
+    if (classifyShot(s, par, startMap) !== 'app') return;
+    if (s.vo===null || s.vo===undefined || s.rem===null || s.rem===undefined) return;
+    if (s.flag==='positional' || s.flag==='penalty_drop' || s.flag==='lost_ball') { excl.flag++; return; }
+    let start = startMap.get(s);
+    if (start === undefined && s.dtp!==null && s.dtp!==undefined) start = s.dtp;
+    if (start === undefined && s.dist!==null && s.dist!==undefined) start = s.dist + s.rem;
+    if (start === undefined) return;
+    const b = bounds[s.cl];
+    if (b && b.max && start > b.max*PROX_REACH_RATIO) { excl.layup++; return; }
+    if (start > PROX_X_MAX) { excl.range++; return; }
+    const hInfo = holeMap[s.r+'|'+s.h];
+    const holeNum = hInfo && hInfo.rh!==undefined && hInfo.rh!==null ? hInfo.rh : s.h;
+    points.push({club:s.cl, start, rem:s.rem, vo:s.vo, ho:s.ho, onGreen: nextMap.get(s)===true,
+      sg:s.sg, r:s.r, hole:holeNum, course: REAL_COURSE_LABEL[s.rc] || s.rc});
+  });
+  return {points, excl};
+}
+function proxYValue(p){ return proxYMode==='depth' ? p.vo : p.rem; }
+// Mediana móvil + p25/p75 en una rejilla de PROX_STEP m. Devuelve un array de
+// segmentos consecutivos (cada uno con n >= PROX_MIN_N): sin interpolar entre
+// segmentos, la línea se corta donde faltan datos.
+function proxRolling(points){
+  const segs = []; let cur = [];
+  for (let xc = 46; xc <= PROX_X_MAX; xc += PROX_STEP) {
+    const vals = points.filter(p => Math.abs(p.start - xc) <= PROX_SMOOTH_HALF).map(proxYValue).sort((a,b)=>a-b);
+    if (vals.length >= PROX_MIN_N) cur.push({x:xc, n:vals.length, med:median(vals), p25:percentile(vals,0.25), p75:percentile(vals,0.75)});
+    else if (cur.length) { segs.push(cur); cur = []; }
+  }
+  if (cur.length) segs.push(cur);
+  return segs.filter(sg => sg.length >= 2);
+}
+function renderProximitySection(rounds, holes, shots){
+  const svg = document.getElementById('proxChart'), legend = document.getElementById('proxLegend'),
+        tooltip = document.getElementById('proxTooltip'), wrap = document.getElementById('proxChartWrap'),
+        note = document.getElementById('proxNote'), foot = document.getElementById('proxFootnote'),
+        bandBody = document.getElementById('proxBandBody');
+  syncWindowControl('proxWindowControl', proxWindow);
+  document.querySelectorAll('#proxModeControl .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === proxYMode));
+  syncToggleButton('proxCataToggle', proxHideCata);
+  syncToggleButton('proxLastRoundToggle', proxShowLast);
+  const computed = computeProximityPoints(rounds, holes, shots);
+  const effRounds = windowRounds(rounds, proxWindow);
+  const allPoints = computed.points;
+  const clubsPresent = [...new Set(allPoints.map(p=>p.club))].sort((a,b)=>clubOrderIndex(a)-clubOrderIndex(b));
+  let points = allPoints.filter(p => !proxHiddenClubs.has(p.club));
+  const isCata = p => p.sg!==null && p.sg!==undefined && p.sg <= -1.0;
+  const hiddenCata = proxHideCata ? points.filter(isCata).length : 0;
+  if (proxHideCata) points = points.filter(p => !isCata(p));
+  const lastIdx = rounds.length ? rounds[rounds.length-1].idx : null;
+  const lastPts = proxShowLast ? points.filter(p => p.r === lastIdx) : [];
+  const e = computed.excl;
+  const exclTxt = (e.flag+e.layup+e.range) ? ` Excluidos: ${e.flag} posicionales/penalización, ${e.layup} golpes de posición (no era un intento de green)${e.range?`, ${e.range} desde más de ${PROX_X_MAX} m`:''}.` : '';
+  if (note) note.textContent = `${points.length} golpes en ${effRounds.length} ronda${effRounds.length===1?'':'s'}`
+    + (hiddenCata ? ` (${hiddenCata} oculto${hiddenCata===1?'':'s'} por SG ≤ −1,0)` : '')
+    + (proxShowLast ? `; ★ ${lastPts.length} de la última ronda.` : '.');
+
+  // ---- tabla por tramos
+  bandBody.innerHTML = '';
+  PROX_BANDS.forEach(([lo,hi]) => {
+    const x = points.filter(p => p.start>=lo && p.start<hi);
+    const tr = document.createElement('tr');
+    if (!x.length) { tr.innerHTML = `<td>${lo}–${hi} m</td><td class="num">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td>`; bandBody.appendChild(tr); return; }
+    const gh = x.filter(p=>p.onGreen).length/x.length*100;
+    const medRem = median(x.map(p=>p.rem)), medVo = median(x.map(p=>p.vo));
+    const small = x.length < PROX_MIN_N ? ' <span style="opacity:.6;font-size:11px">muestra pequeña</span>' : '';
+    tr.innerHTML = `<td>${lo}–${hi} m${small}</td><td class="num">${x.length}</td><td class="num">${fmtPlain(gh,0)}%</td>`
+      + `<td class="num">${fmtPlain(medRem,1)} m</td><td class="num">${(medVo>=0?'Largo ':'Corto ')+fmtPlain(Math.abs(medVo),1)} m</td>`;
+    bandBody.appendChild(tr);
+  });
+
+  // ---- leyenda: marcadores + palos (clic = ocultar/mostrar ese palo)
+  legend.innerHTML = '';
+  const mk = (svgStr, txt) => { const d = document.createElement('div'); d.className='legend-item'; d.innerHTML = `${svgStr}${txt}`; legend.appendChild(d); };
+  mk(proxShapeSvgStr('circle', 'var(--muted)', true, false), 'En green (relleno)');
+  mk(proxShapeSvgStr('circle', 'var(--muted)', false, false), 'Fuera de green (hueco)');
+  if (proxShowLast) mk(proxShapeSvgStr('circle', 'var(--muted)', true, true), 'Última ronda');
+  const dl = document.createElement('div'); dl.className='legend-item';
+  dl.innerHTML = `<svg width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 4"/></svg>Mediana móvil (banda = p25–p75)`;
+  legend.appendChild(dl);
+  clubsPresent.forEach(c => {
+    const d = document.createElement('div');
+    d.className = 'legend-item prox-club' + (proxHiddenClubs.has(c) ? ' off' : '');
+    d.setAttribute('role','button'); d.tabIndex = 0;
+    d.title = 'Clic para ocultar o mostrar este palo';
+    const st = proxStyle(c);
+    d.innerHTML = `${proxShapeSvgStr(st.shape, st.color, true, false)}${c}`;
+    const toggle = () => { if (proxHiddenClubs.has(c)) proxHiddenClubs.delete(c); else proxHiddenClubs.add(c); render(); };
+    d.addEventListener('click', toggle);
+    d.addEventListener('keydown', ev => { if (ev.key==='Enter' || ev.key===' ') { ev.preventDefault(); toggle(); } });
+    legend.appendChild(d);
+  });
+
+  if (!points.length) { clearChartEmpty(wrap, svg, document.createElement('div'), 'No hay golpes en esta selección.'); if (foot) foot.textContent = exclTxt.trim(); return; }
+  showChart(wrap, svg);
+  svg.innerHTML = '';
+
+  // ---- escalas
+  // La pestaña puede estar oculta al dibujar (ancho 0): se cae a la ventana del navegador.
+  const cw = wrap.getBoundingClientRect().width || Math.min(window.innerWidth - 48, 900), narrow = cw < 520;
+  const W = narrow ? 420 : 900, H = narrow ? 470 : 420, padL = narrow ? 44 : 56, padR = 12, padT = 16, padB = 46;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const plotW = W-padL-padR, plotH = H-padT-padB;
+  const xAt = v => padL + (v-PROX_X_MIN)/(PROX_X_MAX-PROX_X_MIN)*plotW;
+  const absVals = points.map(p => Math.abs(proxYValue(p))).sort((a,b)=>a-b);
+  let yMax = Math.max(10, percentile(absVals, 0.90)*1.1);
+  const ystep = niceStep(yMax); yMax = Math.ceil(yMax/ystep)*ystep;
+  const yMin = proxYMode==='depth' ? -yMax : 0;
+  const yAt = v => padT + (1 - (Math.min(yMax, Math.max(yMin, v)) - yMin)/(yMax-yMin))*plotH;
+
+  // rejilla y ejes
+  for (let v = yMin; v <= yMax + 1e-9; v += ystep) {
+    const y = yAt(v);
+    svg.appendChild(svgEl('line', {x1:padL, x2:padL+plotW, y1:y, y2:y, class: Math.abs(v)<1e-9 && proxYMode==='depth' ? 'zero-line' : 'gridline'}));
+    const t = svgEl('text', {x:padL-8, y:y+3, class:'axis-label', 'text-anchor':'end'});
+    t.textContent = fmtPlain(v,0); svg.appendChild(t);
+  }
+  for (let v = PROX_X_MIN; v <= PROX_X_MAX; v += (narrow ? 40 : 20)) {
+    const x = xAt(v);
+    svg.appendChild(svgEl('line', {x1:x, x2:x, y1:padT, y2:padT+plotH, class:'gridline', opacity:0.5}));
+    const t = svgEl('text', {x, y:padT+plotH+16, class:'axis-label', 'text-anchor':'middle'});
+    t.textContent = v; svg.appendChild(t);
+  }
+  const xl = svgEl('text', {x:padL+plotW/2, y:H-6, class:'axis-label', 'text-anchor':'middle'}); xl.textContent = 'Distancia de salida (m)'; svg.appendChild(xl);
+  const yl = svgEl('text', {x:12, y:padT+plotH/2, class:'axis-label', 'text-anchor':'middle', transform:`rotate(-90 12 ${padT+plotH/2})`});
+  yl.textContent = proxYMode==='depth' ? 'Corto (−)  ·  Largo (+)  respecto a bandera (m)' : 'Distancia restante a bandera (m)';
+  svg.appendChild(yl);
+
+  // banda p25-p75 + mediana móvil (segmentos sin interpolar)
+  proxRolling(points).forEach(seg => {
+    const up = seg.map(q => `${xAt(q.x).toFixed(1)},${yAt(q.p75).toFixed(1)}`);
+    const dn = seg.slice().reverse().map(q => `${xAt(q.x).toFixed(1)},${yAt(q.p25).toFixed(1)}`);
+    svg.appendChild(svgEl('polygon', {points: up.concat(dn).join(' '), fill:'var(--ink)', opacity:0.08}));
+    svg.appendChild(svgEl('polyline', {points: seg.map(q => `${xAt(q.x).toFixed(1)},${yAt(q.med).toFixed(1)}`).join(' '),
+      fill:'none', stroke:'var(--ink)', 'stroke-width':2, 'stroke-dasharray':'7 5', 'stroke-linecap':'round', 'stroke-linejoin':'round'}));
+  });
+
+  // puntos (fuera de escala se pegan al borde)
+  let offScale = 0;
+  points.slice().sort((a,b)=> ((proxShowLast && a.r===lastIdx)?1:0) - ((proxShowLast && b.r===lastIdx)?1:0) || a.start-b.start).forEach(p => {
+    const yv = proxYValue(p);
+    const clamped = yv > yMax || yv < yMin; if (clamped) offScale++;
+    const cx = xAt(p.start), cy = yAt(yv), st = proxStyle(p.club);
+    const isLast = proxShowLast && p.r === lastIdx;
+    const dim = proxShowLast && !isLast;
+    const dot = proxMarker(st.shape, cx, cy, st.color, p.onGreen, isLast, clamped ? 0.55 : (dim ? 0.35 : 0.92));
+    dot.style.cursor = 'default';
+    dot.addEventListener('mousemove', () => {
+      const lat = p.ho;
+      tooltip.innerHTML = `<div style="opacity:0.7;margin-bottom:4px">${p.club} · ${fmtDateShort(DATA.rounds[p.r].d)}</div>`
+        + `<div>Desde ${fmtPlain(p.start,0)} m → queda a ${fmtPlain(p.rem,1)} m ${p.onGreen ? '(en green)' : '(fuera de green)'}</div>`
+        + `<div>${(p.vo>=0?'Largo ':'Corto ')+fmtPlain(Math.abs(p.vo),1)} m · ${(lat>=0?'Derecha ':'Izquierda ')+fmtPlain(Math.abs(lat),1)} m</div>`
+        + `<div style="opacity:0.7;margin-top:2px">${p.course} · Hoyo ${p.hole}${(p.sg!==null&&p.sg!==undefined)?` · SG ${fmtSigned(p.sg,2)}`:''}</div>`;
+      tooltip.style.opacity = 1;
+      const wrapRect = wrap.getBoundingClientRect();
+      tooltip.style.left = clampTooltipLeft(tooltip, wrapRect, cx/W*wrapRect.width) + 'px';
+      tooltip.style.top = clampTooltipTop(tooltip, wrapRect, (cy/H*wrapRect.height) - 60) + 'px';
+    });
+    dot.addEventListener('mouseleave', () => { tooltip.style.opacity = 0; });
+    svg.appendChild(dot);
+  });
+  if (foot) {
+    const offTxt = offScale ? ` ${offScale} golpe${offScale===1?'':'s'} fuera de la escala vertical se dibuja${offScale===1?'':'n'} pegado${offScale===1?'':'s'} al borde (más transparente${offScale===1?'':'s'}); el tooltip da el valor real.` : '';
+    foot.textContent = `La línea solo existe donde hay al menos ${PROX_MIN_N} golpes en ±${PROX_SMOOTH_HALF} m; más allá de ~190 m hay pocos golpes y conviene leer solo los puntos.${exclTxt}${offTxt}`;
+  }
+}
+
 function render(){
   renderFilterChips();
   const rounds = getFilteredRounds();
@@ -9352,6 +9648,7 @@ function render(){
   // --- Detailed metrics: putting by distance + serious errors ---
   renderPuttingSection(rounds, shots);
   renderThreeputtCause(rounds, shots);
+  renderProximitySection(rounds, holes, shots);
   renderErrorsSection(rounds, holes, shots);
 
   // --- Recurrent holes: holes that repeat worse/better ---
@@ -9388,6 +9685,12 @@ document.querySelectorAll('.tab-nav .tab-btn').forEach(btn => {
 });
 
 bindWindowControl('clubBestShotsWindowControl', v => { clubBestShotsWindow = v; });
+bindWindowControl('proxWindowControl', v => { proxWindow = v; });
+bindToggleButton('proxCataToggle', v => { proxHideCata = v; });
+bindToggleButton('proxLastRoundToggle', v => { proxShowLast = v; });
+document.querySelectorAll('#proxModeControl .seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => { proxYMode = btn.dataset.mode; render(); });
+});
 bindWindowControl('cataWindowControl', v => { cataWindow = v; });
 bindWindowControl('holesWindowControl', v => { holesWindow = v; });
 bindWindowControl('bestHolesWindowControl', v => { holesWindow = v; });
