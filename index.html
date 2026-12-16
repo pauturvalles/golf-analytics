@@ -1388,6 +1388,51 @@
 
   <section>
     <div class="section-head">
+      <h2><span class="tip-trigger" tabindex="0"><span>3-putts por distancia del primer putt</span><span class="info-dot">i</span><span class="info-tooltip">Cada punto es un green con putts: eje horizontal = distancia del primer putt, eje vertical = distancia a la que lo deja (0 = embocado). Los hoyos con 3 putts o más se pintan según el origen, con el mismo umbral que la gráfica "3-putts: ¿fallo del primer o del segundo putt?": si el segundo putt medía más de 1,5 m, el fallo es del primer putt (mal lag, círculo azul); si medía 1,5 m o menos, es un segundo putt corto fallado (cuadrado naranja). Los greens sin 3-putt van en gris. La línea discontinua gruesa es la mediana móvil de lo que dejas con los putts no embocados (ventana de ±1,5 m, solo con al menos 6 putts); la línea fina marca el umbral de 1,5 m. &#9733; = greens de la última ronda (estrella rellena si hubo 3-putt, hueca si no).<br><br>La gráfica de la media móvil/por mes te dice si el reparto mejora con el tiempo; esta te dice desde qué distancias y por qué nacen los 3-putts.</span></span></h2>
+    </div>
+    <div class="card">
+      <div class="controls-row">
+        <div class="seg-control" id="tp3WindowControl">
+          <button class="seg-btn" data-window="recent10">Últimas 10</button>
+          <button class="seg-btn" data-window="recent20">Últimas 20</button>
+          <button class="seg-btn active" data-window="all">Selección completa</button>
+        </div>
+        <div class="seg-control" id="tp3LastRoundToggleWrap">
+          <button class="seg-btn" id="tp3LastRoundToggle" type="button" data-active="true">&#9733; &Uacute;ltima ronda</button>
+        </div>
+        <div class="seg-control" id="tp3OnlyToggleWrap">
+          <button class="seg-btn" id="tp3OnlyToggle" type="button" data-active="false">Solo 3-putts o m&aacute;s</button>
+        </div>
+        <span class="win-note" id="tp3Note"></span>
+      </div>
+      <div class="chart-wrap" id="tp3ChartWrap">
+        <svg id="tp3Chart" viewBox="0 0 900 380" width="100%" style="overflow:visible;display:block"></svg>
+        <div class="chart-tooltip" id="tp3Tooltip"></div>
+      </div>
+      <div class="legend" id="tp3Legend"></div>
+      <div class="table-scroll" style="margin-top:16px">
+      <table class="club-table">
+        <thead>
+          <tr><th>Primer putt</th><th class="num">Greens</th><th class="num">Embocado %</th><th class="num">3-putt+ %</th><th class="num">Deja (mediana, no embocados)</th><th class="num">Deja &gt;1,5 m %</th><th class="num">3-putts: mal lag / corto</th><th class="num">SG putting / green</th></tr>
+        </thead>
+        <tbody id="tp3BandBody"></tbody>
+      </table>
+      </div>
+      <h3 style="margin:22px 0 8px;font-size:14px">Segundo putt: &iquest;desde qu&eacute; distancia empiezas a fallar?</h3>
+      <div class="table-scroll">
+      <table class="club-table">
+        <thead>
+          <tr><th>Distancia del segundo putt</th><th class="num">Segundos putts</th><th class="num">Embocado %</th><th class="num">SG medio del primer putt</th><th class="num">SG medio del segundo putt</th></tr>
+        </thead>
+        <tbody id="tp3LeaveBody"></tbody>
+      </table>
+      </div>
+      <p class="section-note" id="tp3Footnote" style="margin-top:10px"></p>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
       <h2><span class="tip-trigger" tabindex="0"><span>Proximidad por distancia</span><span class="info-dot">i</span><span class="info-tooltip">Cada punto es un golpe a green (approach y salidas de par 3): eje horizontal = distancia desde la que sale, eje vertical = dónde queda respecto a la bandera. Relleno = acaba en green; hueco = no acaba. El color es el palo, y la forma es la familia: c&iacute;rculo = driver, maderas e h&iacute;brido; cuadrado = hierros; rombo = wedges. &#9733; = golpes de la &uacute;ltima ronda (estrella rellena o hueca seg&uacute;n acabe o no en green).<br><br><b>Línea discontinua y banda:</b> mediana móvil (ventana de &plusmn;15 m, solo si hay al menos 6 golpes en la ventana) y rango entre p25 y p75. Incluye TODOS los intentos, también los que no llegan a green: si solo contaran los que llegan, los tramos largos parecerían mejores de lo que son.<br><br><b>Qué se excluye:</b> golpes que Shot Scope marca como posicionales, penalizaciones o bola perdida, y golpes de posición (la distancia de salida supera en m&aacute;s de un 10 % lo m&aacute;ximo que ese palo ha llegado nunca, as&iacute; que no era un intento de green). Las salidas de par 4/5 no entran. En las salidas de par 3 sin distancia a bandera de Shot Scope, la distancia de salida se estima como recorrido + restante. Los malos golpes no se excluyen de la base de datos por ser malos, pero por defecto se ocultan los de SG &le; &minus;1,0 (bot&oacute;n &laquo;Ocultar SG &le; &minus;1,0&raquo;; desact&iacute;valo para verlos y que cuenten en la mediana y la tabla).<br><br><b>Corto/largo:</b> alterna el eje vertical a la profundidad respecto a la bandera (negativo = corto, positivo = largo). La mediana ah&iacute; muestra si te quedas sistem&aacute;ticamente corto o largo.</span></span></h2>
     </div>
     <div class="card">
@@ -9628,6 +9673,196 @@ function renderProximitySection(rounds, holes, shots){
   }
 }
 
+// ===== 3-putts por distancia del primer putt =====
+// Un green = un hoyo con al menos un putt desde el green (lie Green, palo Putter),
+// con la distancia del primer putt conocida. "Deja" = distancia del segundo putt
+// (0 si el primer putt se emboca). Origen del 3-putt: mismo umbral que
+// classifyThreeputtCauses (THREEPUTT_2ND_PUTT_MAKEABLE_M).
+let tp3Window = 'all', tp3ShowLast = true, tp3Only = false;
+const TP3_X_MAX = 20, TP3_STEP = 0.5, TP3_SMOOTH_HALF = 1.5, TP3_MIN_N = 6;
+const TP3_BANDS = [[0,2],[2,4],[4,6],[6,9],[9,12],[12,18],[18,Infinity]];
+const TP3_LEAVE_BANDS = [[0,0.5],[0.5,1],[1,1.5],[1.5,2],[2,3],[3,5],[5,Infinity]];
+function tp3BandLabel(lo, hi, unit){ return hi===Infinity ? `más de ${fmtPlain(lo,lo%1?1:0)} ${unit}` : `${fmtPlain(lo,lo%1?1:0)}–${fmtPlain(hi,hi%1?1:0)} ${unit}`; }
+function computeTp3Greens(rounds, holes, shots){
+  const idxSet = new Set(windowRounds(rounds, tp3Window).map(r=>r.idx));
+  const holeMap = {}; holes.forEach(h => { if (idxSet.has(h.r)) holeMap[h.r+'|'+h.h] = h; });
+  const byHole = {};
+  shots.forEach(s => { if (s.cl==='Putter' && s.lie==='Green' && idxSet.has(s.r)) (byHole[s.r+'|'+s.h] = byHole[s.r+'|'+s.h] || []).push(s); });
+  const greens = []; let noDist = 0;
+  Object.entries(byHole).forEach(([k, arr]) => {
+    arr.sort((a,b)=>a.sn-b.sn);
+    const p1 = arr[0];
+    if (p1.dist===null || p1.dist===undefined) { noDist++; return; }
+    const n = arr.length;
+    const d2 = n>1 ? ((arr[1].dist===null||arr[1].dist===undefined) ? null : arr[1].dist) : 0;
+    const three = n>=3;
+    const fault = three && d2!==null ? (d2 <= THREEPUTT_2ND_PUTT_MAKEABLE_M ? 'second' : 'first') : null;
+    const hInfo = holeMap[k];
+    greens.push({d1:p1.dist, leave:d2, n, three, fault, r:p1.r,
+      sg: arr.reduce((a,s)=>a+(s.sg||0),0), sg1: p1.sg!==null && p1.sg!==undefined ? p1.sg : null, sg2: n>1 && arr[1].sg!==null && arr[1].sg!==undefined ? arr[1].sg : null,
+      hole: hInfo && hInfo.rh!==undefined && hInfo.rh!==null ? hInfo.rh : p1.h, course: REAL_COURSE_LABEL[p1.rc] || p1.rc});
+  });
+  return {greens, noDist};
+}
+function tp3Rolling(greens){
+  const segs = []; let cur = [];
+  const miss = greens.filter(g => g.n>1 && g.leave!==null);
+  for (let xc = 0; xc <= TP3_X_MAX; xc += TP3_STEP) {
+    const vals = miss.filter(g => Math.abs(g.d1 - xc) <= TP3_SMOOTH_HALF).map(g=>g.leave).sort((a,b)=>a-b);
+    if (vals.length >= TP3_MIN_N) cur.push({x:xc, med:median(vals), p25:percentile(vals,0.25), p75:percentile(vals,0.75)});
+    else if (cur.length) { segs.push(cur); cur = []; }
+  }
+  if (cur.length) segs.push(cur);
+  return segs.filter(sg => sg.length >= 2);
+}
+function renderThreeputtDistance(rounds, holes, shots){
+  const svg = document.getElementById('tp3Chart'), legend = document.getElementById('tp3Legend'),
+        tooltip = document.getElementById('tp3Tooltip'), wrap = document.getElementById('tp3ChartWrap'),
+        note = document.getElementById('tp3Note'), foot = document.getElementById('tp3Footnote'),
+        bandBody = document.getElementById('tp3BandBody'), leaveBody = document.getElementById('tp3LeaveBody');
+  syncWindowControl('tp3WindowControl', tp3Window);
+  syncToggleButton('tp3LastRoundToggle', tp3ShowLast);
+  syncToggleButton('tp3OnlyToggle', tp3Only);
+  const computedTp3 = computeTp3Greens(rounds, holes, shots), noDist = computedTp3.noDist;
+  const allGreens = computedTp3.greens;
+  const greens = tp3Only ? allGreens.filter(g => g.three) : allGreens;
+  const effRounds = windowRounds(rounds, tp3Window);
+  const lastIdx = rounds.length ? rounds[rounds.length-1].idx : null;
+  const lastG = tp3ShowLast ? greens.filter(g => g.r===lastIdx) : [];
+  const total3 = greens.filter(g=>g.three).length;
+  if (note) note.textContent = (tp3Only ? `Solo 3-putts o más: ${greens.length} de ${allGreens.length} greens en ${effRounds.length} ronda${effRounds.length===1?'':'s'}` : `${greens.length} greens en ${effRounds.length} ronda${effRounds.length===1?'':'s'}, ${total3} con 3-putt o más`)
+    + (tp3ShowLast ? `; ★ ${lastG.length} de la última ronda.` : '.');
+
+  // ---- tabla 1: por distancia del primer putt
+  bandBody.innerHTML = '';
+  TP3_BANDS.forEach(([lo,hi]) => {
+    const x = greens.filter(g => g.d1>=lo && g.d1<hi);
+    const tr = document.createElement('tr');
+    const label = tp3BandLabel(lo,hi,'m');
+    if (!x.length) { tr.innerHTML = `<td>${label}</td><td class="num">0</td>` + '<td class="num">—</td>'.repeat(6); bandBody.appendChild(tr); return; }
+    const holed = x.filter(g=>g.n===1).length/x.length*100;
+    const t3 = x.filter(g=>g.three);
+    const miss = x.filter(g=>g.n>1 && g.leave!==null);
+    const medLeave = miss.length ? median(miss.map(g=>g.leave)) : null;
+    const longLeave = miss.filter(g=>g.leave>THREEPUTT_2ND_PUTT_MAKEABLE_M).length/x.length*100;
+    const lag = t3.filter(g=>g.fault==='first').length, shortMiss = t3.filter(g=>g.fault==='second').length;
+    const small = x.length < TP3_MIN_N ? ' <span style="opacity:.6;font-size:11px">muestra pequeña</span>' : '';
+    const sgAvg = x.reduce((a,g)=>a+g.sg,0)/x.length;
+    tr.innerHTML = `<td>${label}${small}</td><td class="num">${x.length}</td><td class="num">${tp3Only ? '—' : fmtPlain(holed,0)+'%'}</td>`
+      + `<td class="num">${tp3Only ? '—' : fmtPlain(t3.length/x.length*100,0)+'%'}</td>`
+      + `<td class="num">${medLeave===null?'—':fmtPlain(medLeave,1)+' m'}</td><td class="num">${fmtPlain(longLeave,0)}%</td>`
+      + `<td class="num">${t3.length ? `${lag} / ${shortMiss}` : '—'}</td><td class="num" style="${signStyle(sgAvg,true,'hole')}">${fmtSigned(sgAvg,2)}</td>`;
+    bandBody.appendChild(tr);
+  });
+
+  // ---- tabla 2: segundo putt por distancia restante
+  leaveBody.innerHTML = '';
+  const second = greens.filter(g => g.n>1 && g.leave!==null);
+  TP3_LEAVE_BANDS.forEach(([lo,hi]) => {
+    const x = second.filter(g => g.leave>lo-1e-9 && g.leave<=hi+1e-9 && !(lo>0 && Math.abs(g.leave-lo)<1e-9));
+    const tr = document.createElement('tr');
+    const label = tp3BandLabel(lo,hi,'m');
+    if (!x.length) { tr.innerHTML = `<td>${label}</td><td class="num">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td>`; leaveBody.appendChild(tr); return; }
+    const made = x.filter(g=>g.n===2).length/x.length*100;
+    const sgs = x.filter(g=>g.sg2!==null).map(g=>g.sg2);
+    const sg2 = sgs.length ? sgs.reduce((a,b)=>a+b,0)/sgs.length : null;
+    const sgs1 = x.filter(g=>g.sg1!==null).map(g=>g.sg1);
+    const sg1 = sgs1.length ? sgs1.reduce((a,b)=>a+b,0)/sgs1.length : null;
+    const small = x.length < TP3_MIN_N ? ' <span style="opacity:.6;font-size:11px">muestra pequeña</span>' : '';
+    tr.innerHTML = `<td>${label}${small}</td><td class="num">${x.length}</td><td class="num">${tp3Only ? '—' : fmtPlain(made,0)+'%'}</td>`
+      + `<td class="num" style="${sg1===null?'':signStyle(sg1,true,'shot')}">${sg1===null?'—':fmtSigned(sg1,2)}</td>`
+      + `<td class="num" style="${sg2===null?'':signStyle(sg2,true,'shot')}">${sg2===null?'—':fmtSigned(sg2,2)}</td>`;
+    leaveBody.appendChild(tr);
+  });
+
+  // ---- leyenda
+  legend.innerHTML = '';
+  const mk = (svgStr, txt) => { const d = document.createElement('div'); d.className='legend-item'; d.innerHTML = `${svgStr}${txt}`; legend.appendChild(d); };
+  mk(proxShapeSvgStr('circle','var(--tee)',true,false), '3-putt+ por mal lag (deja >1,5 m)');
+  mk(proxShapeSvgStr('square','var(--approach)',true,false), '3-putt+ por segundo putt corto (≤1,5 m)');
+  if (!tp3Only) mk('<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="flex:none"><circle cx="8" cy="8" r="3.5" fill="var(--muted)" opacity="0.6"/></svg>', 'Sin 3-putt');
+  if (tp3ShowLast) { mk(proxShapeSvgStr('circle','var(--muted)',true,true), tp3Only ? 'Última ronda' : 'Última ronda (rellena = 3-putt+)'); }
+  const dl = document.createElement('div'); dl.className='legend-item';
+  dl.innerHTML = `<svg width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 4"/></svg>Mediana de lo que deja (banda = p25–p75)`;
+  legend.appendChild(dl);
+  const dl2 = document.createElement('div'); dl2.className='legend-item';
+  dl2.innerHTML = `<svg width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2 3"/></svg>Umbral 1,5 m`;
+  legend.appendChild(dl2);
+
+  if (!greens.length) { clearChartEmpty(wrap, svg, document.createElement('div'), 'No hay greens en esta selección.'); if (foot) foot.textContent=''; return; }
+  showChart(wrap, svg);
+  svg.innerHTML = '';
+
+  // ---- escalas
+  const cw = wrap.getBoundingClientRect().width || Math.min(window.innerWidth - 48, 900), narrow = cw < 520;
+  const W = narrow ? 420 : 900, H = narrow ? 420 : 380, padL = narrow ? 44 : 56, padR = 14, padT = 16, padB = 46;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const plotW = W-padL-padR, plotH = H-padT-padB;
+  const xAt = v => padL + Math.min(v,TP3_X_MAX)/TP3_X_MAX*plotW;
+  const leaves = greens.map(g=>g.leave).filter(v=>v!==null).sort((a,b)=>a-b);
+  let yMax = Math.max(3, percentile(leaves, 0.97)*1.1);
+  const ystep = niceStep(yMax); yMax = Math.ceil(yMax/ystep)*ystep;
+  const yAt = v => padT + (1 - Math.min(yMax, Math.max(0, v))/yMax)*plotH;
+  for (let v = 0; v <= yMax + 1e-9; v += ystep) {
+    const y = yAt(v);
+    svg.appendChild(svgEl('line', {x1:padL, x2:padL+plotW, y1:y, y2:y, class:'gridline'}));
+    const t = svgEl('text', {x:padL-8, y:y+3, class:'axis-label', 'text-anchor':'end'}); t.textContent = fmtPlain(v, ystep<1?1:0); svg.appendChild(t);
+  }
+  for (let v = 0; v <= TP3_X_MAX; v += (narrow ? 5 : 2)) {
+    const x = xAt(v);
+    svg.appendChild(svgEl('line', {x1:x, x2:x, y1:padT, y2:padT+plotH, class:'gridline', opacity:0.5}));
+    const t = svgEl('text', {x, y:padT+plotH+16, class:'axis-label', 'text-anchor':'middle'}); t.textContent = v; svg.appendChild(t);
+  }
+  const xl = svgEl('text', {x:padL+plotW/2, y:H-6, class:'axis-label', 'text-anchor':'middle'}); xl.textContent = 'Distancia del primer putt (m)'; svg.appendChild(xl);
+  const yl = svgEl('text', {x:12, y:padT+plotH/2, class:'axis-label', 'text-anchor':'middle', transform:`rotate(-90 12 ${padT+plotH/2})`});
+  yl.textContent = 'Lo que deja el primer putt (m; 0 = embocado)'; svg.appendChild(yl);
+  // umbral 1,5 m
+  svg.appendChild(svgEl('line', {x1:padL, x2:padL+plotW, y1:yAt(THREEPUTT_2ND_PUTT_MAKEABLE_M), y2:yAt(THREEPUTT_2ND_PUTT_MAKEABLE_M), stroke:'var(--muted)', 'stroke-width':1, 'stroke-dasharray':'2 3'}));
+  // banda + mediana móvil
+  tp3Rolling(greens).forEach(seg => {
+    const up = seg.map(q => `${xAt(q.x).toFixed(1)},${yAt(q.p75).toFixed(1)}`);
+    const dn = seg.slice().reverse().map(q => `${xAt(q.x).toFixed(1)},${yAt(q.p25).toFixed(1)}`);
+    svg.appendChild(svgEl('polygon', {points: up.concat(dn).join(' '), fill:'var(--ink)', opacity:0.08}));
+    svg.appendChild(svgEl('polyline', {points: seg.map(q => `${xAt(q.x).toFixed(1)},${yAt(q.med).toFixed(1)}`).join(' '),
+      fill:'none', stroke:'var(--ink)', 'stroke-width':2, 'stroke-dasharray':'7 5', 'stroke-linecap':'round', 'stroke-linejoin':'round'}));
+  });
+  // puntos: sin 3-putt al fondo, luego 3-putts, luego última ronda
+  const rank = g => (tp3ShowLast && g.r===lastIdx ? 2 : (g.three ? 1 : 0));
+  let offScale = 0;
+  greens.slice().sort((a,b)=>rank(a)-rank(b)).forEach(g => {
+    const yv = g.leave===null ? 0 : g.leave;
+    const clamped = yv > yMax; if (clamped) offScale++;
+    const cx = xAt(g.d1), cy = yAt(yv);
+    const isLast = tp3ShowLast && g.r===lastIdx, dim = tp3ShowLast && !isLast;
+    const color = g.three ? (g.fault==='second' ? 'var(--approach)' : (g.fault==='first' ? 'var(--tee)' : 'var(--muted)')) : 'var(--muted)';
+    const shape = g.fault==='second' ? 'square' : 'circle';
+    let dot;
+    if (isLast) dot = proxMarker(shape, cx, cy, color, g.three, true, clamped ? 0.6 : 0.95);
+    else if (g.three) dot = proxMarker(shape, cx, cy, color, true, false, clamped ? 0.55 : (dim ? 0.4 : 0.92));
+    else dot = svgEl('circle', {cx, cy, r:3.5, fill:'var(--muted)', opacity: dim ? 0.18 : 0.4});
+    dot.style.cursor = 'default';
+    dot.addEventListener('mousemove', () => {
+      const cause = !g.three ? '' : (g.fault==='first' ? ' · fallo del primer putt (mal lag)' : (g.fault==='second' ? ' · fallo del segundo putt (corto)' : ''));
+      tooltip.innerHTML = `<div style="opacity:0.7;margin-bottom:4px">${fmtDateShort(DATA.rounds[g.r].d)} · ${g.n} putt${g.n===1?'':'s'}${cause}</div>`
+        + `<div>Primer putt desde ${fmtPlain(g.d1,1)} m → ${g.n===1 ? 'embocado' : (g.leave===null ? 'deja ?' : 'deja '+fmtPlain(g.leave,1)+' m')}</div>`
+        + `<div style="opacity:0.7;margin-top:2px">${g.course} · Hoyo ${g.hole} · SG putting ${fmtSigned(g.sg,2)}</div>`;
+      tooltip.style.opacity = 1;
+      const wrapRect = wrap.getBoundingClientRect();
+      tooltip.style.left = clampTooltipLeft(tooltip, wrapRect, cx/W*wrapRect.width) + 'px';
+      tooltip.style.top = clampTooltipTop(tooltip, wrapRect, (cy/H*wrapRect.height) - 60) + 'px';
+    });
+    dot.addEventListener('mouseleave', () => { tooltip.style.opacity = 0; });
+    svg.appendChild(dot);
+  });
+  if (foot) {
+    const c1 = greens.filter(g=>g.fault==='first').length, c2 = greens.filter(g=>g.fault==='second').length;
+    const offTxt = offScale ? ` ${offScale} green${offScale===1?'':'s'} que dejan más que la escala se dibuja${offScale===1?'':'n'} pegado${offScale===1?'':'s'} al borde; el tooltip da el valor real.` : '';
+    const nd = noDist ? ` ${noDist} green${noDist===1?'':'s'} sin distancia del primer putt no se cuenta${noDist===1?'':'n'}.` : '';
+    const onlyTxt = tp3Only ? ' Con "Solo 3-putts o más" activado, los % de embocado y de 3-putt dejan de tener sentido (serían 0 % / 100 %) y se muestran como —.' : '';
+    foot.textContent = `Solo se cuentan putts con lie Green (como en el resto del dashboard; un putt desde el fringe no entra). De ${c1+c2} hoyos con 3 putts o más clasificables, ${c1} nacen de un primer putt que deja más de 1,5 m y ${c2} de un segundo putt corto fallado. La línea solo existe donde hay al menos ${TP3_MIN_N} putts no embocados en ±${fmtPlain(TP3_SMOOTH_HALF,1)} m.${nd}${offTxt}${onlyTxt}`;
+  }
+}
+
 function render(){
   renderFilterChips();
   const rounds = getFilteredRounds();
@@ -9649,6 +9884,7 @@ function render(){
   renderPuttingSection(rounds, shots);
   renderThreeputtCause(rounds, shots);
   renderProximitySection(rounds, holes, shots);
+  renderThreeputtDistance(rounds, holes, shots);
   renderErrorsSection(rounds, holes, shots);
 
   // --- Recurrent holes: holes that repeat worse/better ---
@@ -9688,6 +9924,9 @@ bindWindowControl('clubBestShotsWindowControl', v => { clubBestShotsWindow = v; 
 bindWindowControl('proxWindowControl', v => { proxWindow = v; });
 bindToggleButton('proxCataToggle', v => { proxHideCata = v; });
 bindToggleButton('proxLastRoundToggle', v => { proxShowLast = v; });
+bindWindowControl('tp3WindowControl', v => { tp3Window = v; });
+bindToggleButton('tp3LastRoundToggle', v => { tp3ShowLast = v; });
+bindToggleButton('tp3OnlyToggle', v => { tp3Only = v; });
 document.querySelectorAll('#proxModeControl .seg-btn').forEach(btn => {
   btn.addEventListener('click', () => { proxYMode = btn.dataset.mode; render(); });
 });
