@@ -311,7 +311,7 @@
   .hcp-tooltip .hcp-title { font-family: system-ui, sans-serif; font-weight: 600; font-size: 12px; margin-bottom: 9px; white-space: normal; line-height: 1.4; }
   .hcp-tooltip .hcp-trow {
     display: grid;
-    grid-template-columns: 54px 150px 22px 22px 30px 44px 40px 14px;
+    grid-template-columns: 54px 150px 24px 24px 24px 30px 40px 14px;
     gap: 4px 8px;
     align-items: baseline;
     font-variant-numeric: tabular-nums;
@@ -1104,7 +1104,7 @@
 
   <section>
     <div class="section-head">
-      <h2><span class="tip-trigger" tabindex="0"><span>Nivel jugado y hándicap</span><span class="info-dot">i</span><span class="info-tooltip">Diferencial de cada ronda = (113/Slope) × (Resultado ajustado &minus; Valor de Campo), tapando cada hoyo en Par+2+golpes de hándicap recibidos (Net Double Bogey). "Nivel jugado" es la MEDIA MÓVIL de los diferenciales según la ventana elegida, sin excluir ninguna ronda -- una ronda mala pesa lo mismo que las demás; usa siempre tu histórico completo, ignorando los filtros de Año/Campo/Tee de la página. "Hándicap calculado" es el índice 100% oficial del World Handicap System (últimas hasta 20 tarjetas, promediando solo las N diferenciales más bajas según la tabla oficial y sumándoles su ajuste fijo -2.0/-1.0/etc. para pocos diferenciales) pero restringido a las rondas marcadas como torneo/competición 🏆 (visible en la lista de la pestaña Rondas), incluyendo la ronda virtual inicial de tu hoja de cálculo como punto de partida -- el WHS real exige tarjetas "aceptables", y para esta finalidad eso son las de torneo. Ninguno de los dos incluye PCC (no calculable con estos datos) ni los topes soft/hard cap. Vueltas de 9 hoyos: al no emparejarse con otra vuelta de 9, se dobla el resultado ajustado de 9 hoyos y se aplica la fórmula una sola vez con el Valor de Campo/Slope de 18 hoyos (aproximación pactada, ya que la mayoría de tus rondas son de 9).</span></span></h2>
+      <h2><span class="tip-trigger" tabindex="0"><span>Nivel jugado y hándicap</span><span class="info-dot">i</span><span class="info-tooltip">Diferencial de cada ronda = (113/Slope) × (Resultado ajustado &minus; Valor de Campo), tapando cada hoyo en Par+2+golpes de hándicap recibidos (Net Double Bogey). "Nivel jugado" es la MEDIA MÓVIL de los diferenciales según la ventana elegida, sin excluir ninguna ronda -- una ronda mala pesa lo mismo que las demás; usa siempre tu histórico completo, ignorando los filtros de Año/Campo/Tee de la página. "Hándicap calculado" es una réplica del cálculo de la RFEG (verificada con su PDF de 17-dic-2026: reproduce los 10 resultados y el 11,9): últimas hasta 20 tarjetas de torneo 🏆 más la ronda virtual inicial, promediando las N diferenciales más bajas según la tabla oficial con su ajuste fijo (-2,0/-1,0/etc.). En los torneos la RFEG usa tu hándicap de juego al 100% (índice × Slope/113 + VC − Par), no el 95% con el que se juega, y con él recalcula el Resultado Bruto Ajustado y el Stableford; por eso el diferencial y el "Dif." de esos torneos en la pestaña Rondas pueden diferir del que saldría con tu hándicap de Shot Scope. Incluye ASC (PCC) y el ajuste por resultado extraordinario de la RFEG. "Nivel jugado" no incluye PCC; "Hándicap calculado" solo los ASC indicados a mano (tabla RFEG_ASC) y ninguno de los dos los topes soft/hard cap (no aplican con menos de 20 resultados). Vueltas de 9 hoyos: al no emparejarse con otra vuelta de 9, se dobla el resultado ajustado de 9 hoyos y se aplica la fórmula una sola vez con el Valor de Campo/Slope de 18 hoyos (aproximación pactada, ya que la mayoría de tus rondas son de 9).</span></span></h2>
     </div>
     <div class="card">
       <div class="hcp-stats-row">
@@ -9207,6 +9207,77 @@ function adjustedGrossForRound(idx){
   });
   return ags;
 }
+// ---------------------------------------------------------------------------
+// Hándicap RFEG (réplica del cálculo oficial, verificada con el PDF "Explicación
+// de los cálculos del SMH" de 17-dic-2026: reproduce los 10 resultados, los
+// hándicaps de cada fila y el 11.9 final). Diferencias con jugar "a tu hándicap
+// de Shot Scope": (1) la RFEG usa el hándicap de juego AL 100% = round(Índice ×
+// Slope/113 + (VC − Par)), mientras que en el torneo se juega con un 95% (por
+// eso Shot Scope suele tener 1-2 golpes menos); (2) recalcula el Resultado
+// Bruto Ajustado con ese 100% (tope Par+2+golpes recibidos con el hándicap de
+// juego completo); (3) solo cuentan los torneos federados; (4) cada
+// diferencial lleva su ASC (PCC) y el Ajuste por Resultado Extraordinario.
+// Para una ronda de torneo nueva NO hay que pasar nada: el índice previo sale
+// de la propia cadena. Solo pueden hacer falta estas tres tablas a mano:
+//  - RFEG_HI_SEMILLA: índice oficial antes del primer torneo (PDF, 20-dic-2025).
+//  - RFEG_ASC: ASC/PCC por fecha (solo si el PDF de la RFEG muestra uno distinto de 0).
+//  - RFEG_AGS_OFICIAL: Resultado Bruto Ajustado de la tarjeta OFICIAL cuando
+//    difiere del de Shot Scope (20-ago-2026: Pau entregó un golpe de más en la tarjeta, oficial 85; lo real y Shot Scope son 84).
+// No implementados porque no aplican con <20 resultados: LIMITACIÓN (soft cap)
+// y TOPE (hard cap) respecto al hándicap más bajo de los últimos 12 meses.
+const RFEG_HI_SEMILLA = 27.5;
+const RFEG_ASC = {'2025-12-20': 1, '2026-09-26': -1};
+const RFEG_AGS_OFICIAL = {'2026-08-20': 85};
+// La RFEG aplica -2.0 también con solo 1-2 resultados (visto en su PDF).
+function rfegRegla(n){ return n >= 20 ? {take:8, adj:0} : (n <= 2 ? {take:1, adj:-2.0} : HCP_LOW_COUNT_RULE[n]); }
+function rfegRound1(x){ return Math.floor(x * 10 + 0.5 + 1e-9) / 10; }
+// Índice a partir de la lista cronológica de resultados {d, nivel} y de los
+// ajustes extraordinarios {d, amt}: ventana de los últimos 20; cada ajuste se
+// aplica a los resultados de la ventana con fecha <= la del ajuste.
+function rfegIndexFromResults(results, esr){
+  const w = results.slice(-20);
+  const diffs = w.map(r => {
+    const adj = esr.reduce((sum, e) => sum + ((e.d >= w[0].d && r.d <= e.d) ? e.amt : 0), 0);
+    return {r, adj, diff: rfegRound1(r.nivel + adj), used: false};
+  });
+  const rule = rfegRegla(diffs.length);
+  const chosen = diffs.slice().sort((a, b) => a.diff - b.diff).slice(0, rule.take);
+  chosen.forEach(x => { x.used = true; });
+  const avg = chosen.reduce((sum, x) => sum + x.diff, 0) / chosen.length;
+  return {hi: rfegRound1(avg + rule.adj), diffs, take: rule.take};
+}
+let _rfegChainCache = null;
+function computeRfegChain(){
+  if (_rfegChainCache) return _rfegChainCache;
+  const byIdx = {};
+  const results = [{idx: -1, d: VIRTUAL_INITIAL_ROUND.d, nivel: VIRTUAL_INITIAL_ROUND.diff, virtual: true}];
+  const esr = [];
+  let hi = RFEG_HI_SEMILLA, state = rfegIndexFromResults(results, esr);
+  DATA.rounds.map((r, i) => ({r, i})).filter(x => x.r.tc && x.r.nh === 18).sort((a, b) => (a.r.d < b.r.d ? -1 : 1)).forEach(({r, i}) => {
+    const rating = courseRatingForRound(r);
+    if (!rating) return;
+    const holes = DATA.holes.filter(h => h.r === i);
+    const par = holes.reduce((sum, h) => sum + h.p, 0);
+    const ph = Math.floor(hi * rating.slope / 113 + rating.cr - par + 0.5);
+    let ags = 0, pts = 0;
+    holes.forEach(h => {
+      const sr = Math.floor(ph / 18) + (h.si <= ph % 18 ? 1 : 0);
+      ags += Math.min(h.g, h.p + 2 + sr);
+      pts += Math.max(0, h.p + 2 - (h.g - sr));
+    });
+    if (RFEG_AGS_OFICIAL[r.d] !== undefined) { ags = RFEG_AGS_OFICIAL[r.d]; pts = par + ph + 36 - ags; }
+    const asc = RFEG_ASC[r.d] || 0;
+    const nivel = rfegRound1((ags - rating.cr - asc) * 113 / rating.slope);
+    if (nivel <= hi - 10) esr.push({d: r.d, amt: -2});
+    else if (nivel <= hi - 7) esr.push({d: r.d, amt: -1});
+    results.push({idx: i, d: r.d, nivel});
+    state = rfegIndexFromResults(results, esr);
+    byIdx[i] = {hiBefore: hi, ph, ags, pts, nivel, asc, hiAfter: state.hi};
+    hi = state.hi;
+  });
+  _rfegChainCache = {byIdx, state, hi};
+  return _rfegChainCache;
+}
 // Diferencial de puntuación para una ronda. Vueltas de 9 hoyos: como no hay
 // una segunda vuelta de 9 con la que emparejarlas (para Pau son la mayoría
 // de sus rondas), se dobla el AGS de 9 hoyos -- usando el Vc/Slope genuino
@@ -9216,6 +9287,10 @@ function adjustedGrossForRound(idx){
 // (CR9≈CR18/2, Slope9≈Slope18) y aplicar la fórmula una sola vez sobre el
 // AGS ya doblado: SD18_equiv = round((113/Slope18) * (2*AGS9 - CR18), 1).
 function scoreDifferentialForRound(round, idx){
+  if (round.tc && round.nh === 18) {
+    const rf = computeRfegChain().byIdx[idx];
+    if (rf) return rf.nivel; // torneo: cálculo RFEG (hándicap de juego al 100%, ASC)
+  }
   if (round.nh === 9 && (round.rc || []).length === 1) {
     const loopHoles = DATA.holes.filter(h => h.r === idx);
     return nineHoleDifferential(round.rc[0], loopHoles);
@@ -9302,20 +9377,17 @@ function computeNivelJugadoPeriods(windowState){
   });
 }
 function computeOfficialHandicap(){
-  const all = DATA.rounds.map((r, i) => Object.assign({idx: i}, r));
-  const tournamentRounds = all.filter(r => r.tc);
-  const withDiff = tournamentRounds.map(r => Object.assign({diff: scoreDifferentialForRound(r, r.idx), used: false}, r));
-  const pool = [Object.assign({}, VIRTUAL_INITIAL_ROUND)].concat(withDiff).sort((a, b) => (a.d < b.d ? -1 : 1));
-  const recent20 = pool.slice(-20); // el WHS real mira como mucho las últimas 20 tarjetas aceptables
-  const valid = recent20.filter(r => r.diff !== null);
-  const nAvail = valid.length;
-  if (nAvail < 3) return {official: null, rounds: recent20, usedCount: 0};
-  const rule = nAvail >= 20 ? {take: 8, adj: 0} : HCP_LOW_COUNT_RULE[nAvail];
-  const chosen = valid.slice().sort((a, b) => a.diff - b.diff).slice(0, rule.take);
-  chosen.forEach(r => { r.used = true; }); // mismos objetos que en recent20
-  const avg = chosen.reduce((s, r) => s + r.diff, 0) / chosen.length;
-  const official = Math.round((avg + rule.adj) * 100) / 100;
-  return {official, rounds: recent20, usedCount: rule.take};
+  // Réplica del cálculo de la RFEG (ver computeRfegChain). Cada fila lleva
+  // además el hándicap de juego al 100% (hj), los puntos Stableford con ese
+  // hándicap (stbRfeg) y el Resultado Bruto Ajustado (rba) que usa la RFEG.
+  const ch = computeRfegChain();
+  const rows = ch.state.diffs.map(x => {
+    const r = x.r;
+    if (r.virtual) return Object.assign({}, VIRTUAL_INITIAL_ROUND, {diff: x.diff, used: x.used});
+    const base = DATA.rounds[r.idx], rf = ch.byIdx[r.idx];
+    return Object.assign({idx: r.idx}, base, {diff: x.diff, used: x.used, hj: rf.ph, stbRfeg: rf.pts, rba: rf.ags});
+  });
+  return {official: ch.state.hi, rounds: rows, usedCount: ch.state.take, hiBefore: ch.hi};
 }
 // Fila/cabecera del tooltip, compartidas por las dos cajitas. `showMarks`
 // controla si se atenúan las filas no usadas y se pinta la ✓ -- tiene
@@ -9327,7 +9399,7 @@ function computeOfficialHandicap(){
 // descolocada respecto al texto real de cada fila (bug que Pau reportó
 // con captura: "Campo" flotando sobre hueco vacío, muy a la derecha de
 // donde empieza el nombre real del campo).
-const HCP_TOOLTIP_HEADER = '<div class="hcp-trow hcp-thead"><span>Fecha</span><span class="hcp-course">Campo</span><span>G</span><span>N</span><span>Stb</span><span>SG</span><span>Dif</span><span></span></div>';
+const HCP_TOOLTIP_HEADER = '<div class="hcp-trow hcp-thead"><span>Fecha</span><span class="hcp-course">Campo</span><span>G</span><span>HJ</span><span>Stb</span><span>RBA</span><span>Dif</span><span></span></div>';
 function hcpRowsHtml(rounds, showMarks){
   return rounds.slice().sort((a, b) => (a.d < b.d ? 1 : -1)).map(r => {
     const known = r.diff !== null;
@@ -9336,9 +9408,9 @@ function hcpRowsHtml(rounds, showMarks){
     const mark = showMarks && known && r.used ? '✓' : '';
     // Campos gr/net/stb pueden faltar (la ronda virtual inicial no tiene
     // tarjeta real) -- fmtSigned ya cubre sg_total, el resto se guarda aquí.
-    const gr = (r.gr ?? '—'), net = (r.net ?? '—'), stb = (r.stb ?? '—');
+    const gr = (r.gr ?? '—'), hj = (r.hj ?? '—'), stb = (r.stbRfeg ?? r.stb ?? '—'), rba = (r.rba ?? '—');
     return `<div class="${cls}"><span>${fmtDateShort(r.d)}</span><span class="hcp-course">${courseTxt}</span>` +
-      `<span>${gr}</span><span>${net}</span><span>${stb}</span><span>${fmtSigned(r.sg_total, 1)}</span>` +
+      `<span>${gr}</span><span>${hj}</span><span>${stb}</span><span>${rba}</span>` +
       `<span>${known ? r.diff.toFixed(1) : '—'}</span><span>${mark}</span></div>`;
   }).join('');
 }
@@ -9346,7 +9418,7 @@ function hcpOfficialTooltipHtml(rounds, usedCount){
   if (!rounds.length) return '<div class="hcp-title">Aún no hay ninguna ronda marcada como torneo.</div>';
   // La explicación del ajuste del WHS vive aquí (en vez de en un párrafo
   // fijo de la tarjeta) a petición de Pau, para ahorrar espacio en la caja.
-  const adjNote = 'Fórmula oficial del WHS sobre las tarjetas de competición: media de las mejores + el ajuste de la tabla oficial para menos de 20 diferenciales disponibles. Incluye la "ronda virtual inicial" de tu hoja de cálculo como punto de partida.';
+  const adjNote = 'Réplica del cálculo de la RFEG sobre tus torneos: HJ = hándicap de juego al 100% con tu índice de ese día (en el torneo se juega con un 95%, por eso en Shot Scope suele ser 1-2 golpes menos); Stb y RBA (Resultado Bruto Ajustado) se recalculan con ese HJ; Dif = (RBA − VC − ASC) × 113/Slope más el ajuste por resultado extraordinario si lo hay; el índice es la media de los mejores diferenciales más el ajuste de la tabla oficial. Incluye la "ronda virtual inicial" como punto de partida.';
   const title = usedCount
     ? (usedCount === 1 ? `✓ = la más baja (cuenta para el índice). ${adjNote}` : `✓ = de las ${usedCount} más bajas (cuentan para el índice). ${adjNote}`)
     : `Menos de 3 diferenciales de torneo: el índice aún no está definido. ${adjNote}`;
